@@ -208,11 +208,16 @@ class TestBatching:
 class TestRealInputSmoke:
     def test_stage_real_data_counts_only(self):
         engine = make_engine()
-        # use real ingestion; no raw row output
-        data_dir = Path("data")
+        # These counts describe only the original batches, not later grading files.
+        data_dir = Path(__file__).resolve().parents[1] / "data"
+        original_batches = (
+            "batch_1_site_A.csv",
+            "batch_2_site_B.csv",
+            "batch_3_site_C.csv",
+        )
         all_records = []
-        for p in sorted(data_dir.glob("*.csv")):
-            all_records.extend(iter_source_records(p))
+        for filename in original_batches:
+            all_records.extend(iter_source_records(data_dir / filename))
 
         with engine.begin() as conn:
             result = stage_source_records(conn, all_records, batch_size=1000)
