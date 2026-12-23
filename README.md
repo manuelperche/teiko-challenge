@@ -69,6 +69,21 @@ Submit the link to your GitHub repo (public is fine) through the Google Form.
 
 ---
 
+## Usage
+
+1. Install dependencies (or use the local virtual environment): `python3 -m venv .venv && source .venv/bin/activate && python3 -m pip install -r requirements.txt` (or `make setup`).
+2. Run reconciliation: `python3 load_data.py` (or `make pipeline`). This reads CSV files from `data/` and writes/updates `samples.db`.
+3. Generate exports: `python3 generate_outputs.py` (or `make outputs`). This reads only `samples.db` and writes `output/clean_samples.csv` and `output/rejected_rows.csv`.
+4. Run tests: `make test`.
+5. Optional: `make clean` removes `samples.db` and `output/*.csv`.
+
+`make pipeline` and `make outputs` are safe to rerun: accepted samples are not duplicated, rejection history is preserved, and exports are deterministic.
+
 ## Issues and Questions
 
-*TODO: Add 3 data issues you found and questions for the client here.*
+1. **Issue:** Site A row for `S0003` (`batch_1_site_A.csv`) has a blank `subject_id`, so it cannot be safely attributed to a participant.
+   **Question:** Is `S0003` associated with a known subject, or should it remain excluded until the subject is confirmed?
+2. **Issue:** Site C row for `S0085` (`batch_3_site_C.csv`) has age `15`, which is outside the allowed 18–90 range.
+   **Question:** Is the recorded age correct, or was it entered incorrectly and should the row be corrected/resubmitted?
+3. **Issue:** Site C row for `S0105` (`batch_3_site_C.csv`) has `collection_date` `399-Mar-2026`, which is not a valid calendar date.
+   **Question:** What is the intended collection date for `S0105`?
