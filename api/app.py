@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 
 
 SAMPLE_FIELDS = (
@@ -33,7 +34,7 @@ REJECTION_FIELDS = (
 MISSING_DB_MESSAGE = "Database not found. Run `make pipeline` to generate samples.db."
 
 
-def create_app(db_path: str | Path) -> FastAPI:
+def create_app(db_path: str | Path, static_dir: str | Path | None = None) -> FastAPI:
     """Create the API app bound to a SQLite database path."""
     database_path = Path(db_path)
     app = FastAPI(title="Teiko Reconciliation API", version="0.1.0")
@@ -64,6 +65,12 @@ def create_app(db_path: str | Path) -> FastAPI:
             REJECTION_FIELDS,
         )
         return rows
+
+    if static_dir is not None:
+        dist_path = Path(static_dir)
+        if dist_path.is_dir():
+            # Mount static files after API routes so /api/* remains API-owned.
+            app.mount("/", StaticFiles(directory=dist_path, html=True), name="frontend")
 
     return app
 

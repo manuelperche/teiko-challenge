@@ -99,10 +99,10 @@ def create_db(path: Path) -> None:
         conn.close()
 
 
-def load_app(db_path: Path):
+def load_app(db_path: Path, static_dir: Path | None = None):
     from api.app import create_app
 
-    return create_app(db_path)
+    return create_app(db_path, static_dir=static_dir)
 
 
 def test_samples_endpoint_returns_rows_in_db_order_with_approved_fields_only(tmp_path: Path):
@@ -209,3 +209,44 @@ def test_real_db_reports_expected_counts_when_present():
     assert rejections.status_code == 200
     assert len(samples.json()) == 105
     assert len(rejections.json()) == 10
+
+
+def test_serves_built_frontend_and_api_from_same_origin(tmp_path: Path):
+    db_path = tmp_path / "samples.db"
+    create_db(db_path)
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text(
+        "<!doctype html><html><head>"
+        '<link rel="stylesheet" href="/assets/app.css">'
+        "</head><body><div id=\"root\"></div>"
+        '<script type="module" src="/assets/app.js"></script>'
+        "</body></html>",
+        encoding="utf-8",
+    )
+    (assets / "app.js").write_text("console.log('ok')\n", encoding="utf-8")
+    (assets / "app.css").write_text("body{background:#fff;}\n", encoding="utf-8")
+
+    client = TestClient(load_app(db_path, static_dir=dist))
+
+    root = client.get("/")
+    assert root.status_code == 200
+    assert "text/html" in root.headers["content-type"]
+    assert '<div id="root"></div>' in root.text
+
+    js = client.get("/assets/app.js")
+    assert js.status_code == 200
+    assert "javascript" in js.headers["content-type"]
+    assert "console.log('ok')" in js.text
+
+    css = client.get("/assets/app.css")
+    assert css.status_code == 200
+    assert "text/css" in css.headers["content-type"]
+
+    samples = client.get("/api/samples")
+    rejections = client.get("/api/rejections")
+    assert samples.status_code == 200
+    assert len(samples.json()) == 2
+    assert rejections.status_code == 200
+    assert len(rejections.json()) == 1
