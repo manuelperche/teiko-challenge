@@ -55,73 +55,43 @@ class TestSiteA:
 
 
 class TestSiteB:
-    def test_normalizes_site_b_columns_and_values(self):
+    @pytest.mark.parametrize(
+        ("raw_id", "dose", "notes", "expected_id", "expected_dose", "expected_notes"),
+        [
+            ("s-0041", "100mg", "", "S0041", 100, ""),
+            ("S0042 ", "100 mg", "Stable", "S0042", 100, "Stable"),
+            ("s 0047", "200mg", "", "S0047", 200, ""),
+        ],
+    )
+    def test_normalizes_site_b_values_from_canonical_keys(
+        self, raw_id, dose, notes, expected_id, expected_dose, expected_notes
+    ):
         row = {
-            "SampleID": "s-0041",
-            "Patient": "SUBJ-020",
-            "Date Collected": "03/15/2026",
-            "Time": "08:30",
-            "Dose": "100mg",
-            "Cohort": "B",
-            "Age": "42",
-            "Sex": "Male",
-            "Response": "yes",
-            "Notes": "",
-        }
-
-        out = normalize_row(row, "B")
-
-        assert out == {
-            "sample_id": "S0041",
+            "sample_id": raw_id,
             "subject_id": "SUBJ-020",
-            "collection_date": "2026-03-15",
+            "collection_date": "03/15/2026",
             "collection_time": "08:30",
-            "dose_mg": 100,
+            "dose_mg": dose,
             "cohort": "B",
-            "age": 42,
-            "sex": "M",
+            "age": "42",
+            "sex": "Male",
             "response": "yes",
-            "site": "B",
-            "site_notes": "",
-        }
-
-    def test_normalizes_site_b_id_whitespace_and_dose_spacing(self):
-        row = {
-            "SampleID": "S0042 ",
-            "Patient": "SUBJ-020",
-            "Date Collected": "03/22/2026",
-            "Time": "10:00",
-            "Dose": "100 mg",
-            "Cohort": "B",
-            "Age": "42",
-            "Sex": "Male",
-            "Response": "yes",
-            "Notes": "Stable",
+            "site_notes": notes,
         }
 
         out = normalize_row(row, "B")
-        assert out["sample_id"] == "S0042"
-        assert out["dose_mg"] == 100
-        assert out["site_notes"] == "Stable"
 
-    def test_normalizes_site_b_space_in_id(self):
-        row = {
-            "SampleID": "s 0047",
-            "Patient": "SUBJ-023",
-            "Date Collected": "03/17/2026",
-            "Time": "13:15",
-            "Dose": "200mg",
-            "Cohort": "B",
-            "Age": "61",
-            "Sex": "Female",
-            "Response": "no",
-            "Notes": "",
-        }
-
-        out = normalize_row(row, "B")
-        assert out["sample_id"] == "S0047"
-        assert out["sex"] == "F"
-        assert out["response"] == "no"
+        assert out["sample_id"] == expected_id
+        assert out["subject_id"] == "SUBJ-020"
+        assert out["collection_date"] == "2026-03-15"
+        assert out["collection_time"] == "08:30"
+        assert out["dose_mg"] == expected_dose
+        assert out["cohort"] == "B"
+        assert out["age"] == 42
+        assert out["sex"] == "M"
+        assert out["response"] == "yes"
+        assert out["site"] == "B"
+        assert out["site_notes"] == expected_notes
 
 
 class TestSiteC:
@@ -280,25 +250,24 @@ class TestF1FlexibleNormalization:
         assert out_a["collection_date"] == "03/15/2026"
         assert out_b["collection_date"] == "2026-03-15"
 
-    def test_rejects_malformed_sample_ids_without_repair(self):
+    @pytest.mark.parametrize("raw_id", ["S--0042", "S00-42"])
+    def test_rejects_malformed_sample_ids_without_repair(self, raw_id):
         row = {
-            "SampleID": "S--0042",
-            "Patient": "SUBJ-001",
-            "Date Collected": "03/15/2026",
-            "Time": "08:30",
-            "Dose": "100mg",
-            "Cohort": "B",
-            "Age": "42",
-            "Sex": "Male",
-            "Response": "yes",
-            "Notes": "",
+            "sample_id": raw_id,
+            "subject_id": "SUBJ-001",
+            "collection_date": "03/15/2026",
+            "collection_time": "08:30",
+            "dose_mg": "100mg",
+            "cohort": "B",
+            "age": "42",
+            "sex": "Male",
+            "response": "yes",
+            "site_notes": "",
         }
-        out = normalize_row(row, "B")
-        assert out["sample_id"] == "S--0042"
 
-        row["SampleID"] = "S00-42"
         out = normalize_row(row, "B")
-        assert out["sample_id"] == "S00-42"
+
+        assert out["sample_id"] == raw_id
 
     def test_rejects_malformed_dose_without_repair(self):
         row = {

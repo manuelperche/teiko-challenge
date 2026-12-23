@@ -74,7 +74,7 @@ class TestIterSourceRecords:
         assert second["raw_sample_id"] == "S0002"
         assert second["raw_identity"] != first["raw_identity"]
 
-    def test_uses_site_b_raw_id_column_and_preserves_optional_notes(self, tmp_path):
+    def test_resolves_site_b_alias_headers_to_canonical_keys(self, tmp_path):
         path = tmp_path / "batch_2_site_B.csv"
         path.write_text(
             "SampleID,Patient,Date Collected,Time,Dose,Cohort,Age,Sex,Response,Notes\n"
@@ -86,8 +86,13 @@ class TestIterSourceRecords:
         assert record["site"] == "B"
         assert record["row_number"] == 2
         assert record["raw_sample_id"] == "s-0041"
-        assert record["raw_row"]["Notes"] == ""
-        assert record["headers"][0] == "SampleID"
+        assert record["headers"] == [
+            "sample_id", "subject_id", "collection_date", "collection_time",
+            "dose_mg", "cohort", "age", "sex", "response", "site_notes",
+        ]
+        assert record["raw_row"]["sample_id"] == "s-0041"
+        assert record["raw_row"]["site_notes"] == ""
+        assert record["raw_identity"] == tuple(record["raw_row"][h] for h in record["headers"])
 
     def test_preserves_physical_start_line_for_multiline_csv_record(self, tmp_path):
         path = tmp_path / "site_A_multiline.csv"
@@ -147,6 +152,60 @@ class TestIterSourceRecords:
         it = iter_source_records(path)
         # generator/iterator, not a list
         assert iter(it) is it
+
+
+class TestHeaderResolution:
+    def test_resolves_known_aliases_independent_of_site(self, tmp_path):
+        path = tmp_path / "site_A_mixed_headers.csv"
+        path.write_text(
+            " SampleID , Patient, Date Collected ,collection_time,Dose,cohort,Age,Sex,Response,site_notes\n"
+            " S0001 ,SUBJ-001,2026-03-14,09:30,100 mg,Cohort B,45,Male,Responder, note \n"
+        )
+
+        [record] = list(iter_source_records(path))
+
+        assert record["site"] == "A"
+        assert record["raw_sample_id"] == " S0001 "
+        assert record["headers"] == [
+            "sample_id", "subject_id", "collection_date", "collection_time",
+            "dose_mg", "cohort", "age", "sex", "response", "site_notes",
+        ]
+        assert record["raw_row"]["sample_id"] == " S0001 "
+        assert record["raw_row"]["collection_date"] == "2026-03-14"
+        assert record["raw_row"]["site_notes"] == " note "
+        assert record["raw_identity"] == (
+            " S0001 ", "SUBJ-001", "2026-03-14", "09:30", "100 mg", "Cohort B", "45", "Male", "Responder", " note ",
+        )
+
+    def test_rejects_duplicate_canonical_columns_after_alias_resolution(self, tmp_path):
+        path = tmp_path / "site_A_duplicate.csv"
+        path.write_text(
+            "sample_id,SampleID,subject_id,collection_date,collection_time,dose_mg,cohort,age,sex,response\n"
+            "S0001,S0001,SUBJ-001,2026-03-14,09:30,50,A,45,M,yes\n"
+        )
+
+        with pytest.raises(MalformedFileError) as exc:
+            list(iter_source_records(path))
+
+        msg = str(exc.value)
+        assert "site_A_duplicate.csv" in msg
+        assert "duplicate" in msg.lower()
+        assert "S0001" not in msg
+
+    def test_rejects_missing_required_columns_after_alias_resolution(self, tmp_path):
+        path = tmp_path / "site_C_missing.csv"
+        path.write_text(
+            "sample_id,subject_id,collection_date,collection_time,dose_mg,cohort,age,sex,response\n".replace("collection_date,", "")
+            + "S0001,SUBJ-001,09:30,50,A,45,M,yes\n"
+        )
+
+        with pytest.raises(MalformedFileError) as exc:
+            list(iter_source_records(path))
+
+        msg = str(exc.value)
+        assert "site_C_missing.csv" in msg
+        assert "missing required column" in msg.lower()
+        assert "collection_date" in msg
 
 
 class TestMalformedStructure:
@@ -282,3 +341,33 @@ class TestEmptyRecords:
         assert records[0]["row_number"] == 3
         assert records[0]["raw_sample_id"] == ""
         assert all(value == "" for value in records[0]["raw_row"].values())
+
+
+class TestF2Correction:
+    def test_preserves_named_extra_metadata_column(self, tmp_path):
+        path = tmp_path / "site_A_extra_meta.csv"
+        path.write_text(
+            "sample_id,subject_id,collection_date,collection_time,dose_mg,cohort,age,sex,response,site_notes,lab_note\n"
+            "S0001,SUBJ-001,2026-03-14,09:30,50,A,45,M,yes,ok,keep-me\n"
+        )
+
+        [record] = list(iter_source_records(path))
+
+        assert record["raw_sample_id"] == "S0001"
+        assert record["raw_row"]["sample_id"] == "S0001"
+        assert record["raw_row"]["lab_note"] == "keep-me"
+        assert record["raw_identity"] == (
+            "S0001", "SUBJ-001", "2026-03-14", "09:30", "50", "A", "45", "M", "yes", "ok", "keep-me"
+        )
+
+    def test_duplicate_alias_collision_uses_safe_exact_cause(self, tmp_path):
+        path = tmp_path / "site_A_duplicate_alias.csv"
+        path.write_text(
+            "SampleID,sample_id,subject_id,collection_date,collection_time,dose_mg,cohort,age,sex,response\n"
+            "S0001,S0001,SUBJ-001,2026-03-14,09:30,50,A,45,M,yes\n"
+        )
+
+        with pytest.raises(MalformedFileError) as exc:
+            list(iter_source_records(path))
+
+        assert str(exc.value) == "Malformed file 'site_A_duplicate_alias.csv': duplicate header column"
