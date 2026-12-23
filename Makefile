@@ -1,4 +1,4 @@
-.PHONY: setup pipeline outputs clean
+.PHONY: setup pipeline outputs clean test
 
 setup:
 	python3 -m pip install -r requirements.txt
@@ -8,6 +8,9 @@ pipeline:
 
 outputs:
 	python3 generate_outputs.py
+
+test:
+	python3 -m pytest -q
 
 clean:
 	rm -f samples.db
