@@ -230,3 +230,131 @@ class TestInvalidValuesRetained:
         out = normalize_row(row, "A")
         assert out["sex"] == "X"
         assert out["response"] == "maybe"
+
+
+class TestF1FlexibleNormalization:
+    def test_accepts_known_formats_across_sites(self):
+        row = {
+            "sample_id": "S0001",
+            "subject_id": "SUBJ-001",
+            "collection_date": "15-Mar-2026",
+            "collection_time": "2:15 PM",
+            "dose_mg": "100 mg",
+            "cohort": "Cohort B",
+            "age": "45",
+            "sex": "Male",
+            "response": "Responder",
+            "site_notes": "cross-site formats",
+        }
+
+        out = normalize_row(row, "A")
+
+        assert out["collection_date"] == "2026-03-15"
+        assert out["collection_time"] == "14:15"
+        assert out["dose_mg"] == 100
+        assert out["cohort"] == "B"
+        assert out["sex"] == "M"
+        assert out["response"] == "yes"
+
+    def test_numeric_slash_date_only_for_site_b(self):
+        row_a = {
+            "sample_id": "S0001",
+            "subject_id": "SUBJ-001",
+            "collection_date": "03/15/2026",
+            "collection_time": "09:30",
+            "dose_mg": "50",
+            "cohort": "A",
+            "age": "45",
+            "sex": "M",
+            "response": "yes",
+            "site_notes": "",
+        }
+        row_b = dict(row_a)
+        row_b["sample_id"] = "S0041"
+        row_b["dose_mg"] = "100"
+        row_b["cohort"] = "B"
+
+        out_a = normalize_row(row_a, "A")
+        out_b = normalize_row(row_b, "B")
+
+        assert out_a["collection_date"] == "03/15/2026"
+        assert out_b["collection_date"] == "2026-03-15"
+
+    def test_rejects_malformed_sample_ids_without_repair(self):
+        row = {
+            "SampleID": "S--0042",
+            "Patient": "SUBJ-001",
+            "Date Collected": "03/15/2026",
+            "Time": "08:30",
+            "Dose": "100mg",
+            "Cohort": "B",
+            "Age": "42",
+            "Sex": "Male",
+            "Response": "yes",
+            "Notes": "",
+        }
+        out = normalize_row(row, "B")
+        assert out["sample_id"] == "S--0042"
+
+        row["SampleID"] = "S00-42"
+        out = normalize_row(row, "B")
+        assert out["sample_id"] == "S00-42"
+
+    def test_rejects_malformed_dose_without_repair(self):
+        row = {
+            "sample_id": "S0001",
+            "subject_id": "SUBJ-001",
+            "collection_date": "2026-03-14",
+            "collection_time": "09:30",
+            "dose_mg": "5mg0",
+            "cohort": "A",
+            "age": "45",
+            "sex": "M",
+            "response": "yes",
+            "site_notes": "",
+        }
+        out = normalize_row(row, "A")
+        assert out["dose_mg"] == "5mg0"
+
+        row["dose_mg"] = "5 0mg"
+        out = normalize_row(row, "A")
+        assert out["dose_mg"] == "5 0mg"
+
+
+class TestF1Correction:
+    def test_iso_date_and_24h_time_are_not_reparsed_or_repaired(self):
+        row = {
+            "sample_id": "S0001",
+            "subject_id": "SUBJ-001",
+            "collection_date": " 2026-3-4 ",
+            "collection_time": " 9:5 ",
+            "dose_mg": "50",
+            "cohort": "A",
+            "age": "45",
+            "sex": "M",
+            "response": "yes",
+            "site_notes": "",
+        }
+
+        out = normalize_row(row, "A")
+
+        assert out["collection_date"] == "2026-3-4"
+        assert out["collection_time"] == "9:5"
+
+    def test_fullwidth_dose_is_not_normalized(self):
+        row = {
+            "sample_id": "S0001",
+            "subject_id": "SUBJ-001",
+            "collection_date": "2026-03-14",
+            "collection_time": "09:30",
+            "dose_mg": "５０mg",
+            "cohort": "A",
+            "age": "45",
+            "sex": "M",
+            "response": "yes",
+            "site_notes": "",
+        }
+
+        out = normalize_row(row, "A")
+
+        assert out["dose_mg"] == "５０mg"

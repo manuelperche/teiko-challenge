@@ -1,10 +1,11 @@
-"""Pure normalization for site A/B/C CSV rows.
+"""Pure normalization for site CSV rows.
 
 No file I/O. Retains invalid/unparseable fields for later aggregate validation.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Dict
 
@@ -36,77 +37,54 @@ _SITE_B_COLUMN_MAP = {
     "Notes": "site_notes",
 }
 
+_SAMPLE_ID_RE = re.compile(r"^S[ -]?([0-9]{4})$", re.IGNORECASE | re.ASCII)
+_DOSE_RE = re.compile(r"^([0-9]+)\s*(?:mg)?$", re.IGNORECASE | re.ASCII)
+_COHORT_RE = re.compile(r"^(?:cohort\s+)?([ABC])$", re.IGNORECASE)
+_ISO_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}$", re.ASCII)
+_DMY_MON_DATE_RE = re.compile(r"^[0-9]{1,2}-[A-Za-z]{3}-[0-9]{4}$", re.ASCII)
+_MDY_DATE_RE = re.compile(r"^[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}$", re.ASCII)
+_24H_TIME_RE = re.compile(r"^[0-9]{1,2}:[0-9]{2}$", re.ASCII)
+_12H_TIME_RE = re.compile(r"^([0-9]{1,2}):([0-9]{2})\s*([AaPp][Mm])$", re.ASCII)
+_SEX_MAP = {"M": "M", "MALE": "M", "F": "F", "FEMALE": "F"}
+_RESPONSE_MAP = {
+    "YES": "yes",
+    "NO": "no",
+    "RESPONDER": "yes",
+    "NON-RESPONDER": "no",
+    "NONRESPONDER": "no",
+}
+
 
 def normalize_row(row: Dict[str, Any], site: str) -> Dict[str, Any]:
-    """Normalize a raw CSV row from site A, B, or C into canonical fields.
+    """Normalize a raw CSV row from a known site into canonical fields.
 
     Pure function: no file I/O, no mutation of input row.
     Invalid values are retained (not raised) so later validation can report them.
     """
-    site = (site or "").strip().upper()
-    if site == "A":
-        normalized = _normalize_site_a(row)
-    elif site == "B":
-        normalized = _normalize_site_b(row)
-    elif site == "C":
-        normalized = _normalize_site_c(row)
-    else:
+    site = _clean_text(site).upper()
+    if site not in {"A", "B", "C"}:
         raise ValueError(f"Unsupported site: {site!r}")
 
-    normalized["site"] = site
-    # Ensure canonical key order/presence.
-    return {key: normalized.get(key, "") for key in CANONICAL_FIELDS}
-
-
-def _normalize_site_a(row: Dict[str, Any]) -> Dict[str, Any]:
+    source = _map_headers(row, site)
     return {
-        "sample_id": _normalize_sample_id(_get(row, "sample_id")),
-        "subject_id": _clean_text(_get(row, "subject_id")),
-        "collection_date": _normalize_iso_date(_get(row, "collection_date")),
-        "collection_time": _normalize_24h_time(_get(row, "collection_time")),
-        "dose_mg": _normalize_int(_get(row, "dose_mg")),
-        "cohort": _normalize_cohort(_get(row, "cohort")),
-        "age": _normalize_int(_get(row, "age")),
-        "sex": _normalize_sex(_get(row, "sex")),
-        "response": _normalize_response(_get(row, "response")),
-        "site_notes": _preserve_notes(_get(row, "site_notes")),
+        "sample_id": _normalize_sample_id(source.get("sample_id", "")),
+        "subject_id": _clean_text(source.get("subject_id", "")),
+        "collection_date": _normalize_date(source.get("collection_date", ""), site),
+        "collection_time": _normalize_time(source.get("collection_time", "")),
+        "dose_mg": _normalize_dose(source.get("dose_mg", "")),
+        "cohort": _normalize_cohort(source.get("cohort", "")),
+        "age": _normalize_int(source.get("age", "")),
+        "sex": _normalize_sex(source.get("sex", "")),
+        "response": _normalize_response(source.get("response", "")),
+        "site": site,
+        "site_notes": _preserve_notes(source.get("site_notes", "")),
     }
 
 
-def _normalize_site_b(row: Dict[str, Any]) -> Dict[str, Any]:
-    mapped = {_SITE_B_COLUMN_MAP.get(k, k): v for k, v in row.items()}
-    return {
-        "sample_id": _normalize_sample_id(_get(mapped, "sample_id")),
-        "subject_id": _clean_text(_get(mapped, "subject_id")),
-        "collection_date": _normalize_mdy_date(_get(mapped, "collection_date")),
-        "collection_time": _normalize_24h_time(_get(mapped, "collection_time")),
-        "dose_mg": _normalize_dose(_get(mapped, "dose_mg")),
-        "cohort": _normalize_cohort(_get(mapped, "cohort")),
-        "age": _normalize_int(_get(mapped, "age")),
-        "sex": _normalize_sex(_get(mapped, "sex")),
-        "response": _normalize_response(_get(mapped, "response")),
-        "site_notes": _preserve_notes(_get(mapped, "site_notes")),
-    }
-
-
-def _normalize_site_c(row: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "sample_id": _normalize_sample_id(_get(row, "sample_id")),
-        "subject_id": _clean_text(_get(row, "subject_id")),
-        "collection_date": _normalize_dmy_mon_date(_get(row, "collection_date")),
-        "collection_time": _normalize_12h_time(_get(row, "collection_time")),
-        "dose_mg": _normalize_int(_get(row, "dose_mg")),
-        "cohort": _normalize_cohort(_get(row, "cohort")),
-        "age": _normalize_int(_get(row, "age")),
-        "sex": _normalize_sex(_get(row, "sex")),
-        "response": _normalize_response(_get(row, "response")),
-        "site_notes": _preserve_notes(_get(row, "site_notes")),
-    }
-
-
-def _get(row: Dict[str, Any], key: str) -> Any:
-    # Be tolerant of missing keys; keep empty string for absent values.
-    return row.get(key, "")
+def _map_headers(row: Dict[str, Any], site: str) -> Dict[str, Any]:
+    if site == "B":
+        return {_SITE_B_COLUMN_MAP.get(key, key): value for key, value in row.items()}
+    return dict(row)
 
 
 def _clean_text(value: Any) -> str:
@@ -128,88 +106,66 @@ def _normalize_sample_id(value: Any) -> str:
     raw = _clean_text(value)
     if not raw:
         return raw
-    # Remove spaces and dashes, then normalize leading 's' to 'S'.
-    compact = raw.replace(" ", "").replace("-", "")
-    if compact.upper().startswith("S"):
-        return "S" + compact[1:]
-    return compact.upper()
+    match = _SAMPLE_ID_RE.fullmatch(raw)
+    if match:
+        return "S" + match.group(1)
+    return raw
 
 
-def _normalize_iso_date(value: Any) -> str:
+def _normalize_date(value: Any, site: str) -> str:
     raw = _clean_text(value)
     if not raw:
         return raw
-    try:
-        dt = datetime.strptime(raw, "%Y-%m-%d")
-    except ValueError:
+    if _ISO_DATE_RE.fullmatch(raw):
         return raw
-    return dt.strftime("%Y-%m-%d")
-
-
-def _normalize_mdy_date(value: Any) -> str:
-    raw = _clean_text(value)
-    if not raw:
-        return raw
-    try:
-        dt = datetime.strptime(raw, "%m/%d/%Y")
-    except ValueError:
-        return raw
-    return dt.strftime("%Y-%m-%d")
-
-
-def _normalize_dmy_mon_date(value: Any) -> str:
-    raw = _clean_text(value)
-    if not raw:
-        return raw
-    try:
-        dt = datetime.strptime(raw, "%d-%b-%Y")
-    except ValueError:
-        return raw
-    return dt.strftime("%Y-%m-%d")
-
-
-def _normalize_24h_time(value: Any) -> str:
-    raw = _clean_text(value)
-    if not raw:
-        return raw
-    try:
-        dt = datetime.strptime(raw, "%H:%M")
-    except ValueError:
-        return raw
-    return dt.strftime("%H:%M")
-
-
-def _normalize_12h_time(value: Any) -> str:
-    raw = _clean_text(value)
-    if not raw:
-        return raw
-    # Accept single- or double-digit hour (e.g. 9:00 AM).
-    for fmt in ("%I:%M %p", "%H:%M"):
+    if _DMY_MON_DATE_RE.fullmatch(raw):
         try:
-            dt = datetime.strptime(raw.upper(), fmt)
+            return datetime.strptime(raw, "%d-%b-%Y").strftime("%Y-%m-%d")
         except ValueError:
-            continue
-        return dt.strftime("%H:%M")
+            return raw
+    if site == "B" and _MDY_DATE_RE.fullmatch(raw):
+        try:
+            return datetime.strptime(raw, "%m/%d/%Y").strftime("%Y-%m-%d")
+        except ValueError:
+            return raw
+    return raw
+
+
+def _normalize_time(value: Any) -> str:
+    raw = _clean_text(value)
+    if not raw:
+        return raw
+    if _24H_TIME_RE.fullmatch(raw):
+        return raw
+    if _12H_TIME_RE.fullmatch(raw):
+        try:
+            return datetime.strptime(raw.upper(), "%I:%M %p").strftime("%H:%M")
+        except ValueError:
+            return raw
     return raw
 
 
 def _normalize_dose(value: Any) -> Any:
-    raw = _clean_text(value)
-    if not raw:
-        return raw
-    # Remove 'mg' (case-insensitive) and spaces.
-    cleaned = raw.lower().replace("mg", "").strip()
-    cleaned = cleaned.replace(" ", "")
-    return _normalize_int(cleaned)
-
-
-def _normalize_int(value: Any) -> Any:
-    if isinstance(value, int):
+    if isinstance(value, int) and not isinstance(value, bool):
         return value
     raw = _clean_text(value)
     if raw == "":
         return raw
-    # Reject floats/strings with decimal points or non-digit signs except leading '-'.
+    match = _DOSE_RE.fullmatch(raw)
+    if match:
+        try:
+            return int(match.group(1))
+        except ValueError:
+            return raw
+    return raw
+
+
+def _normalize_int(value: Any) -> Any:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    raw = _clean_text(value)
+    if raw == "":
+        return raw
     if raw.startswith("-"):
         sign = "-"
         digits = raw[1:]
@@ -228,36 +184,21 @@ def _normalize_cohort(value: Any) -> str:
     raw = _clean_text(value)
     if not raw:
         return raw
-    upper = raw.upper()
-    if upper.startswith("COHORT "):
-        upper = upper[len("COHORT ") :].strip()
-    return upper
+    match = _COHORT_RE.fullmatch(raw)
+    if match:
+        return match.group(1).upper()
+    return raw
 
 
 def _normalize_sex(value: Any) -> str:
     raw = _clean_text(value)
     if not raw:
         return raw
-    upper = raw.upper()
-    mapping = {
-        "M": "M",
-        "MALE": "M",
-        "F": "F",
-        "FEMALE": "F",
-    }
-    return mapping.get(upper, raw)
+    return _SEX_MAP.get(raw.upper(), raw)
 
 
 def _normalize_response(value: Any) -> str:
     raw = _clean_text(value)
     if not raw:
         return raw
-    upper = raw.upper()
-    mapping = {
-        "YES": "yes",
-        "NO": "no",
-        "RESPONDER": "yes",
-        "NON-RESPONDER": "no",
-        "NONRESPONDER": "no",
-    }
-    return mapping.get(upper, raw)
+    return _RESPONSE_MAP.get(raw.upper(), raw)
