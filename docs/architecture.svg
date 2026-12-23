@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="540" viewBox="0 0 1120 540" role="img" aria-labelledby="title desc">
+  <title id="title">Sample reconciliation architecture</title>
+  <desc id="desc">Site CSV files are normalized, validated, and reconciled into SQLite. The database feeds CSV exports and an optional read-only API and React viewer.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth"><path d="M0 0L10 5L0 10z" fill="#52616b"/></marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #20272d; }
+      .title { font-size: 25px; font-weight: 700; }
+      .label { font-size: 18px; font-weight: 650; }
+      .body { font-size: 16px; fill: #4e5a63; }
+      .arrow { fill: none; stroke: #52616b; stroke-width: 2; marker-end: url(#arrow); }
+      .box { fill: #fff; stroke: #cbd3d8; stroke-width: 1.5; }
+    </style>
+  </defs>
+  <rect width="1120" height="540" fill="#ffffff"/>
+  <text x="40" y="50" class="title">Sample reconciliation</text>
+  <text x="40" y="80" class="body">A database-centered pipeline, with exports and an optional viewer as separate consumers</text>
+
+  <rect x="40" y="160" width="190" height="112" rx="12" class="box"/>
+  <text x="62" y="198" class="label">Site CSV files</text>
+  <text x="62" y="228" class="body">data/*.csv</text>
+  <text x="62" y="252" class="body">Sites A, B, C</text>
+
+  <rect x="290" y="142" width="250" height="148" rx="12" fill="#fff7f5" stroke="#d94b40" stroke-width="1.7"/>
+  <text x="314" y="180" class="label">make pipeline</text>
+  <text x="314" y="212" class="body">Normalize records</text>
+  <text x="314" y="238" class="body">Validate fields</text>
+  <text x="314" y="264" class="body">Resolve duplicates</text>
+
+  <rect x="605" y="160" width="190" height="112" rx="18" fill="#e8f7f5" stroke="#74b9b1" stroke-width="1.7"/>
+  <text x="634" y="198" class="label">SQLite</text>
+  <text x="634" y="228" class="body">samples.db</text>
+  <text x="634" y="252" class="body">samples + rejections</text>
+
+  <path d="M230 216H280" class="arrow"/>
+  <path d="M540 216H595" class="arrow"/>
+
+  <rect x="865" y="100" width="210" height="92" rx="12" class="box"/>
+  <text x="887" y="138" class="label">make outputs</text>
+  <text x="887" y="166" class="body">Queries SQLite</text>
+  <path d="M795 184H835V146H855" class="arrow"/>
+
+  <rect x="865" y="222" width="210" height="88" rx="12" fill="#fff" stroke="#e2b5af" stroke-width="1.5"/>
+  <text x="885" y="258" class="body">clean_samples.csv</text>
+  <text x="885" y="286" class="body">rejected_rows.csv</text>
+  <path d="M970 192V212" class="arrow"/>
+
+  <rect x="250" y="382" width="220" height="96" rx="12" fill="#f7f9fa" stroke="#cbd3d8" stroke-width="1.5"/>
+  <text x="274" y="420" class="label">React viewer</text>
+  <text x="274" y="450" class="body">Optional local UI</text>
+
+  <rect x="600" y="382" width="220" height="96" rx="12" fill="#f7f9fa" stroke="#cbd3d8" stroke-width="1.5"/>
+  <text x="624" y="420" class="label">Read-only API</text>
+  <text x="624" y="450" class="body">FastAPI · SQLite</text>
+
+  <path d="M700 272V330H710V372" class="arrow"/>
+  <path d="M590 430H480" class="arrow"/>
+</svg>
