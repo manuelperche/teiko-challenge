@@ -1,7 +1,13 @@
 {
     "name": "Sample Reconciliation",
     "image": "mcr.microsoft.com/devcontainers/python:3.11",
+    "features": {
+        "ghcr.io/devcontainers/features/node:2": {
+            "version": "22"
+        }
+    },
     "postCreateCommand": "make setup",
+    "forwardPorts": [8000],
     "customizations": {
         "vscode": {
             "extensions": [
