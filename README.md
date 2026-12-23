@@ -69,6 +69,16 @@ Submit the link to your GitHub repo (public is fine) through the Google Form.
 
 ---
 
+## Optional Local Frontend
+
+The repository includes an optional read-only frontend (`frontend/`) served by the FastAPI app on the same origin.
+
+1. Run the pipeline first so `samples.db` exists: `make pipeline` (and `make outputs` if you need CSV exports).
+2. Install isolated frontend/API dependencies: `make frontend-setup` (creates `api/.venv`, installs `api/requirements.txt`, runs `npm ci --prefix frontend`).
+3. Build and serve locally: `make frontend` (builds `frontend/dist`, then serves the app + `/api/*` on `http://127.0.0.1:8000`).
+
+Notes: the API opens SQLite in read-only mode and exposes only approved fields. If `samples.db` is missing, the UI shows a `make pipeline` message.
+
 ## Usage
 
 1. Install dependencies (or use the local virtual environment): `python3 -m venv .venv && source .venv/bin/activate && python3 -m pip install -r requirements.txt` (or `make setup`).
